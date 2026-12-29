@@ -1,0 +1,228 @@
+'use strict';
+// Schema definitions shared by src/db.js (auto-migrate) and
+// tools/generate-sql.js (mysql/complete.sql). No dependencies.
+
+// Single source of truth for schema: used by auto-migrate here and by
+// tools/generate-sql.js for mysql/complete.sql.
+const TABLE_DDL = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    email VARCHAR(190) NOT NULL UNIQUE,
+    mobile VARCHAR(20) NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('client','owner','delivery') NOT NULL DEFAULT 'client',
+    shop_name VARCHAR(190) NULL,
+    address VARCHAR(500) NULL,
+    area VARCHAR(150) NULL,
+    city VARCHAR(100) NULL,
+    pincode VARCHAR(10) NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    photo_url VARCHAR(500) NULL,
+    reset_token VARCHAR(255) NULL,
+    reset_token_expires DATETIME NULL,
+    is_blocked TINYINT(1) NOT NULL DEFAULT 0,
+    last_login_at DATETIME NULL,
+    preferences TEXT NULL,
+    deleted_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS delivery_partners (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL UNIQUE,
+    vehicle_number VARCHAR(50) NULL,
+    is_on_duty TINYINT(1) NOT NULL DEFAULT 0,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    location_updated_at DATETIME NULL,
+    CONSTRAINT fk_dp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS products (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(190) NOT NULL,
+    category VARCHAR(100) NOT NULL DEFAULT 'General',
+    pack_size VARCHAR(50) NOT NULL DEFAULT '1 kg',
+    pack_weight_kg DECIMAL(10,3) NOT NULL DEFAULT 1,
+    price DECIMAL(10,2) NOT NULL DEFAULT 0,
+    mrp DECIMAL(10,2) NOT NULL DEFAULT 0,
+    unit VARCHAR(50) NOT NULL DEFAULT 'pack',
+    image_url VARCHAR(500) NULL,
+    description TEXT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    stock INT NOT NULL DEFAULT 100,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_product_pack (name, pack_size),
+    INDEX idx_products_category (category),
+    INDEX idx_products_active (is_active)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS orders (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    client_id INT NOT NULL,
+    status ENUM('placed','confirmed','preparing','dispatched','on_the_way','delivered','cancelled') NOT NULL DEFAULT 'placed',
+    payment_method ENUM('cash','upi','online') NOT NULL DEFAULT 'cash',
+    payment_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    order_type ENUM('shop','dealer') NOT NULL DEFAULT 'shop',
+    subtotal DECIMAL(14,2) NOT NULL DEFAULT 0,
+    discount_amount DECIMAL(14,2) NOT NULL DEFAULT 0,
+    delivery_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
+    total DECIMAL(14,2) NOT NULL DEFAULT 0,
+    address VARCHAR(500) NULL,
+    area VARCHAR(150) NULL,
+    city VARCHAR(100) NULL,
+    pincode VARCHAR(10) NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    delivery_partner_id INT NULL,
+    partner_name VARCHAR(150) NULL,
+    partner_mobile VARCHAR(20) NULL,
+    partner_latitude DECIMAL(10,7) NULL,
+    partner_longitude DECIMAL(10,7) NULL,
+    partner_location_updated_at DATETIME NULL,
+    delivery_otp_plain VARCHAR(10) NULL,
+    placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    delivered_at DATETIME NULL,
+    cancel_reason VARCHAR(500) NULL,
+    hidden_by_client TINYINT(1) NOT NULL DEFAULT 0,
+    deleted_by_client TINYINT(1) NOT NULL DEFAULT 0,
+    otp_attempts INT NOT NULL DEFAULT 0,
+    otp_verified_at DATETIME NULL,
+    current_area VARCHAR(150) NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_orders_client FOREIGN KEY (client_id) REFERENCES users(id),
+    CONSTRAINT fk_orders_partner FOREIGN KEY (delivery_partner_id) REFERENCES delivery_partners(id) ON DELETE SET NULL,
+    INDEX idx_orders_client (client_id),
+    INDEX idx_orders_status (status),
+    INDEX idx_orders_partner (delivery_partner_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS order_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    product_id INT NULL,
+    name VARCHAR(190) NOT NULL,
+    pack_size VARCHAR(50) NULL,
+    pack_weight_kg DECIMAL(10,3) NOT NULL DEFAULT 0,
+    price DECIMAL(10,2) NOT NULL DEFAULT 0,
+    quantity INT NOT NULL DEFAULT 1,
+    line_total DECIMAL(12,2) NOT NULL DEFAULT 0,
+    image_url VARCHAR(500) NULL,
+    CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+    INDEX idx_items_order (order_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    client_id INT NOT NULL,
+    sender_id INT NULL,
+    sender_role ENUM('client','owner','delivery') NOT NULL DEFAULT 'client',
+    body TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_messages_client FOREIGN KEY (client_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_messages_client (client_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS settings (
+    \`k\` VARCHAR(100) PRIMARY KEY,
+    \`v\` TEXT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS otp_codes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    mobile VARCHAR(20) NOT NULL,
+    otp VARCHAR(10) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_otp_mobile (mobile)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS addresses (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    label VARCHAR(100) NOT NULL DEFAULT 'Shop',
+    address VARCHAR(500) NOT NULL,
+    area VARCHAR(150) NULL,
+    city VARCHAR(100) NULL,
+    pincode VARCHAR(10) NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    is_default TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_addresses_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_addresses_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS cart_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    product_id INT NOT NULL,
+    quantity INT NOT NULL DEFAULT 1,
+    saved_for_later TINYINT(1) NOT NULL DEFAULT 0,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cart_user_product (user_id, product_id),
+    CONSTRAINT fk_cart_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_cart_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+    INDEX idx_cart_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS order_status_history (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    note VARCHAR(500) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_history_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    INDEX idx_history_order (order_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    device_label VARCHAR(255) NULL,
+    last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_sessions_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+];
+
+// Columns auto-added to pre-existing (older) tables on startup, without
+// deleting any existing data.
+const COLUMN_DEFS = {
+  users: {
+    shop_name: 'VARCHAR(190) NULL', address: 'VARCHAR(500) NULL', area: 'VARCHAR(150) NULL',
+    city: 'VARCHAR(100) NULL', pincode: 'VARCHAR(10) NULL',
+    latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL',
+    photo_url: 'VARCHAR(500) NULL', reset_token: 'VARCHAR(255) NULL',
+    reset_token_expires: 'DATETIME NULL',
+    is_blocked: 'TINYINT(1) NOT NULL DEFAULT 0',
+    last_login_at: 'DATETIME NULL', preferences: 'TEXT NULL',
+    deleted_at: 'DATETIME NULL',
+  },
+  products: {
+    pack_weight_kg: 'DECIMAL(10,3) NOT NULL DEFAULT 1', mrp: 'DECIMAL(10,2) NOT NULL DEFAULT 0',
+    image_url: 'VARCHAR(500) NULL', description: 'TEXT NULL',
+    is_active: 'TINYINT(1) NOT NULL DEFAULT 1', stock: 'INT NOT NULL DEFAULT 100',
+  },
+  orders: {
+    order_type: "ENUM('shop','dealer') NOT NULL DEFAULT 'shop'",
+    discount_amount: 'DECIMAL(14,2) NOT NULL DEFAULT 0',
+    payment_status: "VARCHAR(30) NOT NULL DEFAULT 'pending'",
+    delivery_fee: 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+    partner_name: 'VARCHAR(150) NULL', partner_mobile: 'VARCHAR(20) NULL',
+    partner_latitude: 'DECIMAL(10,7) NULL', partner_longitude: 'DECIMAL(10,7) NULL',
+    partner_location_updated_at: 'DATETIME NULL', delivery_otp_plain: 'VARCHAR(10) NULL',
+    delivered_at: 'DATETIME NULL', cancel_reason: 'VARCHAR(500) NULL',
+    hidden_by_client: 'TINYINT(1) NOT NULL DEFAULT 0',
+    deleted_by_client: 'TINYINT(1) NOT NULL DEFAULT 0',
+    otp_attempts: 'INT NOT NULL DEFAULT 0',
+    otp_verified_at: 'DATETIME NULL', current_area: 'VARCHAR(150) NULL',
+  },
+  order_items: { image_url: 'VARCHAR(500) NULL' },
+  messages: { sender_id: 'INT NULL' },
+  delivery_partners: {
+    vehicle_number: 'VARCHAR(50) NULL', is_on_duty: 'TINYINT(1) NOT NULL DEFAULT 0',
+    latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL',
+    location_updated_at: 'DATETIME NULL',
+  },
+};
+
+
+module.exports = { TABLE_DDL, COLUMN_DEFS };
